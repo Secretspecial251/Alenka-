@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Heart in Languages</title>
+  <style>
+    :root {
+      --bg: #050507;
+      --ink: #ff3355;
+      --glow: rgba(255, 42, 85, 0.45);
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      width: 100%;
+      min-height: 100dvh;
+      background: radial-gradient(circle at 50% 45%, #16040a 0%, var(--bg) 72%);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      overflow-x: hidden;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
+        "Noto Sans", "Noto Sans CJK SC", "Noto Sans JP", "Noto Sans KR",
+        "Noto Sans Thai", "Noto Sans Devanagari", sans-serif;
+      -webkit-text-size-adjust: 100%;
+      padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+    }
+
+    #wrap {
+      width: min(96vw, 820px);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 14px;
+      padding: 12px 4px 24px;
+    }
+
+    canvas {
+      width: 100%;
+      height: auto;
+      display: block;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    #replay {
+      padding: 8px 20px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 59, 92, 0.45);
+      background: rgba(255, 59, 92, 0.12);
+      color: #ff94a8;
+      font-size: 13px;
+      cursor: pointer;
+      transition: background 0.2s ease, transform 0.15s ease;
+    }
+
+    #replay:hover {
+      background: rgba(255, 59, 92, 0.24);
+    }
+
+    #replay:active {
+      transform: scale(0.96);
+    }
+  </style>
+</head>
+<body>
+  <div id="wrap">
+    <canvas id="heartCanvas"></canvas>
+    <button id="replay" type="button">Повторить анимацию</button>
+  </div>
+
+  <script>
+    const PHRASES = [
+      "I love you",
+      "Я тебя люблю",
+      "Я тебе кохаю",
+      "Ich liebe dich",
+      "Ti amo",
+      "Je t'aime",
+      "Eu te amo",
+      "Σ' αγαπώ",
+      "愛してる",
+      "我爱你",
+      "사랑해",
+      "Seni seviyorum",
+      "Aku cinta kamu",
+      "Anh yêu em",
+      "Ik hou van jou",
+      "Jag älskar dig",
+      "Kocham cię",
+      "ฉันรักเธอ",
+      "मैं तुमसे प्यार करता हूँ"
+    ];
+
+    const canvas = document.getElementById("heartCanvas");
+    const ctx = canvas.getContext("2d");
+    const replayBtn = document.getElementById("replay");
+
+    let rafId = null;
+    let items = [];
+    let startTime = 0;
+
+    function heartPoint(t) {
+      const x = 16 * Math.pow(Math.sin(t), 3);
+      const y =
+        13 * Math.cos(t) -
+        5 * Math.cos(2 * t) -
+        2 * Math.cos(3 * t) -
+        Math.cos(4 * t);
+      return { x, y };
+    }
+
+    const CONTOUR = (() => {
+      const pts = [];
+      let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+      for (let i = 0; i <= 720; i++) {
+        const p = heartPoint((i / 720) * Math.PI * 2);
+        pts.push(p);
+        if (p.x < minX) minX = p.x;
+        if (p.x > maxX) maxX = p.x;
+        if (p.y < minY) minY = p.y;
+        if (p.y > maxY) maxY = p.y;
+      }
+      return pts.map((p) => ({
+        nx: (p.x - minX) / (maxX - minX),
+        ny: 1 - (p.y - minY) / (maxY - minY)
+      }));
+    })();
+
+    function intervalsAtY(ny, band) {
+      let leftXs = [];
+      let rightXs = [];
+      for (const p of CONTOUR) {
+        if (Math.abs(p.ny - ny) <= band) {
+          if (p.nx < 0.5) leftXs.push(p.nx);
+          else rightXs.push(p.nx);
+        }
+      }
+
+      if (!leftXs.length || !rightXs.length) {
+        const wider = band * 2.2;
+        leftXs = [];
+        rightXs = [];
+        for (const p of CONTOUR) {
+          if (Math.abs(p.ny - ny) <= wider) {
+            if (p.nx < 0.5) leftXs.push(p.nx);
+            else rightXs.push(p.nx);
+          }
+        }
+      }
+      if (!leftXs.length || !rightXs.length) return [];
+
+      const outerL = Math.min(...leftXs);
+      const innerL = Math.max(...leftXs);
+      const innerR = Math.min(...rightXs);
+      const outerR = Math.max(...rightXs);
+
+      if (ny < 0.28 && innerR - innerL > 0.08) {
+        return [
+          [outerL, innerL - 0.012],
+          [innerR + 0.012, outerR]
+        ];
+      }
+      return [[outerL, outerR]];
+    }
+
+    function generateHeartLayout() {
+      const cssWidth = Math.min(window.innerWidth * 0.96, 820);
+      const cssHeight = Math.round(cssWidth * 0.82);
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+      canvas.width = Math.round(cssWidth * dpr);
+      canvas.height = Math.round(cssHeight * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+      const rows = 25;
+      const padX = cssWidth * 0.05;
+      const padTop = cssHeight * 0.06;
+      const padBottom = cssHeight * 0.06;
+      const usableW = cssWidth - padX * 2;
+      const usableH = cssHeight - padTop - padBottom;
+      const band = (0.5 / rows) * 1.6;
+
+      const fontSize = Math.max(7.5, Math.min(13.5, cssWidth * 0.016));
+      const gap = Math.max(5, Math.min(10, cssWidth * 0.011));
+
+      ctx.font = `600 ${fontSize}px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans", "Noto Sans CJK SC", "Noto Sans JP", "Noto Sans KR", "Noto Sans Thai", "Noto Sans Devanagari", sans-serif`;
+      ctx.textBaseline = "middle";
+
+      const widthCache = new Map();
+      const measure = (t) => {
+        if (!widthCache.has(t)) widthCache.set(t, ctx.measureText(t).width);
+        return widthCache.get(t);
+      };
+
+      items = [];
+      let cursor = 0;
+
+      for (let r = 0; r < rows; r++) {
+        cursor = (r * 7 + Math.floor(Math.random() * PHRASES.length)) % PHRASES.length;
+        const ny = (r + 0.5) / rows;
+        const y = padTop + ny * usableH;
+        const segs = intervalsAtY(ny, band);
+
+        for (const [a, b] of segs) {
+          const x0 = padX + a * usableW;
+          const x1 = padX + b * usableW;
+          const maxW = x1 - x0;
+          if (maxW < fontSize * 1.6) continue;
+
+          const chosen = [];
+          let sumW = 0;
+          let tries = 0;
+
+          while (tries < PHRASES.length * 2) {
+            const phrase = PHRASES[cursor % PHRASES.length];
+            cursor++;
+            tries++;
+            const w = measure(phrase);
+            const nextW = chosen.length === 0 ? w : sumW + gap + w;
+            if (nextW <= maxW) {
+              chosen.push({ phrase, w });
+              sumW = nextW;
+            } else if (chosen.length === 0 && w <= maxW * 1.15) {
+              chosen.push({ phrase, w });
+              sumW = w;
+              break;
+            }
+          }
+
+          if (!chosen.length) continue;
+
+          const extraGap = chosen.length > 1 ? (maxW - sumW) / (chosen.length - 1) : 0;
+          let x = chosen.length > 1 ? x0 : x0 + (maxW - sumW) / 2;
+
+          for (let i = 0; i < chosen.length; i++) {
+            const { phrase, w } = chosen[i];
+            const roll = Math.random();
+            const color = roll > 0.8 ? "#ff6f8a" : roll < 0.18 ? "#d42044" : "#ff3355";
+            const appearAt = r * 85 + (x / cssWidth) * 120;
+
+            items.push({ phrase, x, y, color, appearAt });
+            x += w + gap + Math.max(0, extraGap);
+          }
+        }
+      }
+    }
+
+    function renderFrame(now) {
+      if (!startTime) startTime = now;
+      const elapsed = now - startTime;
+
+      const cssWidth = canvas.clientWidth || 820;
+      const cssHeight = canvas.clientHeight || Math.round(cssWidth * 0.82);
+
+      ctx.clearRect(0, 0, cssWidth, cssHeight);
+
+      let allDone = true;
+      for (const item of items) {
+        const localT = (elapsed - item.appearAt) / 360;
+        if (localT <= 0) {
+          allDone = false;
+          continue;
+        }
+        const t = Math.min(1, localT);
+        if (t < 1) allDone = false;
+
+        const ease = 1 - Math.pow(1 - t, 3);
+        const scale = 0.86 + 0.14 * ease;
+
+        ctx.save();
+        ctx.globalAlpha = ease;
+        ctx.translate(item.x, item.y + (1 - ease) * 4);
+        ctx.scale(scale, scale);
+        ctx.fillStyle = item.color;
+        ctx.shadowColor = "rgba(255, 42, 85, 0.45)";
+        ctx.shadowBlur = 10;
+        ctx.textAlign = "left";
+        ctx.fillText(item.phrase, 0, 0);
+        ctx.restore();
+      }
+
+      if (!allDone) {
+        rafId = requestAnimationFrame(renderFrame);
+      }
+    }
+
+    function playAnimation() {
+      if (rafId) cancelAnimationFrame(rafId);
+      generateHeartLayout();
+      startTime = 0;
+      rafId = requestAnimationFrame(renderFrame);
+    }
+
+    playAnimation();
+    replayBtn.addEventListener("click", playAnimation);
+
+    let resizeTimer;
+    window.addEventListener("resize", () => {
+      clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(playAnimation, 180);
+    });
+  </script>
+</body>
+</html>
