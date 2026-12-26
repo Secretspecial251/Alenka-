@@ -50,7 +50,14 @@
       -webkit-user-select: none;
     }
 
-    #replay {
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      justify-content: center;
+    }
+
+    button {
       padding: 8px 20px;
       border-radius: 999px;
       border: 1px solid rgba(255, 59, 92, 0.45);
@@ -61,11 +68,11 @@
       transition: background 0.2s ease, transform 0.15s ease;
     }
 
-    #replay:hover {
+    button:hover {
       background: rgba(255, 59, 92, 0.24);
     }
 
-    #replay:active {
+    button:active {
       transform: scale(0.96);
     }
   </style>
@@ -73,8 +80,13 @@
 <body>
   <div id="wrap">
     <canvas id="heartCanvas"></canvas>
-    <button id="replay" type="button">Повторить анимацию</button>
+    <div class="controls">
+      <button id="replay" type="button">Повторить анимацию</button>
+      <button id="musicBtn" type="button">Включить музыку</button>
+    </div>
   </div>
+
+  <audio id="bgm" src="music.mp3" loop preload="auto" playsinline></audio>
 
   <script>
     const PHRASES = [
@@ -102,10 +114,40 @@
     const canvas = document.getElementById("heartCanvas");
     const ctx = canvas.getContext("2d");
     const replayBtn = document.getElementById("replay");
+    const musicBtn = document.getElementById("musicBtn");
+    const bgm = document.getElementById("bgm");
 
     let rafId = null;
     let items = [];
     let startTime = 0;
+
+    function syncMusicLabel() {
+      musicBtn.textContent = bgm.paused ? "Включить музыку" : "Выключить музыку";
+    }
+
+    async function startMusic() {
+      try {
+        bgm.volume = 0.45;
+        await bgm.play();
+      } catch (_) {}
+      syncMusicLabel();
+    }
+
+    musicBtn.addEventListener("click", async () => {
+      if (bgm.paused) {
+        await startMusic();
+      } else {
+        bgm.pause();
+        syncMusicLabel();
+      }
+    });
+
+    bgm.addEventListener("play", syncMusicLabel);
+    bgm.addEventListener("pause", syncMusicLabel);
+
+    window.addEventListener("pointerdown", () => {
+      startMusic();
+    }, { once: true });
 
     function heartPoint(t) {
       const x = 16 * Math.pow(Math.sin(t), 3);
@@ -300,7 +342,12 @@
     }
 
     playAnimation();
-    replayBtn.addEventListener("click", playAnimation);
+
+    replayBtn.addEventListener("click", async () => {
+      bgm.currentTime = 0;
+      await startMusic();
+      playAnimation();
+    });
 
     let resizeTimer;
     window.addEventListener("resize", () => {
