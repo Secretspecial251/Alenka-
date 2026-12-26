@@ -75,6 +75,13 @@
     button:active {
       transform: scale(0.96);
     }
+
+    #status {
+      font-size: 12px;
+      color: rgba(255, 148, 168, 0.75);
+      min-height: 16px;
+      text-align: center;
+    }
   </style>
 </head>
 <body>
@@ -84,9 +91,10 @@
       <button id="replay" type="button">Повторить анимацию</button>
       <button id="musicBtn" type="button">Включить музыку</button>
     </div>
+    <div id="status"></div>
   </div>
 
-  <audio id="bgm" src="music.mp3" loop preload="auto" playsinline></audio>
+  <audio id="bgm" src="./music.mp3" loop preload="auto" playsinline></audio>
 
   <script>
     const PHRASES = [
@@ -115,6 +123,7 @@
     const ctx = canvas.getContext("2d");
     const replayBtn = document.getElementById("replay");
     const musicBtn = document.getElementById("musicBtn");
+    const statusEl = document.getElementById("status");
     const bgm = document.getElementById("bgm");
 
     let rafId = null;
@@ -129,9 +138,17 @@
       try {
         bgm.volume = 0.45;
         await bgm.play();
-      } catch (_) {}
+        statusEl.textContent = "";
+      } catch (err) {
+        statusEl.textContent = "Нажми «Включить музыку» или проверь music.mp3";
+      }
       syncMusicLabel();
     }
+
+    bgm.addEventListener("error", () => {
+      statusEl.textContent = "Не удалось загрузить music.mp3 рядом с index.html";
+      syncMusicLabel();
+    });
 
     musicBtn.addEventListener("click", async () => {
       if (bgm.paused) {
@@ -145,7 +162,8 @@
     bgm.addEventListener("play", syncMusicLabel);
     bgm.addEventListener("pause", syncMusicLabel);
 
-    window.addEventListener("pointerdown", () => {
+    window.addEventListener("pointerdown", (e) => {
+      if (e.target === musicBtn) return;
       startMusic();
     }, { once: true });
 
