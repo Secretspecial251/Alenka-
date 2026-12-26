@@ -78,7 +78,7 @@
 
     #status {
       font-size: 12px;
-      color: rgba(255, 148, 168, 0.75);
+      color: rgba(255, 148, 168, 0.8);
       min-height: 16px;
       text-align: center;
     }
@@ -89,7 +89,7 @@
     <canvas id="heartCanvas"></canvas>
     <div class="controls">
       <button id="replay" type="button">Повторить анимацию</button>
-      <button id="musicBtn" type="button">Включить музыку</button>
+      <button id="soundBtn" type="button">Включить звук</button>
     </div>
     <div id="status"></div>
   </div>
@@ -122,7 +122,7 @@
     const canvas = document.getElementById("heartCanvas");
     const ctx = canvas.getContext("2d");
     const replayBtn = document.getElementById("replay");
-    const musicBtn = document.getElementById("musicBtn");
+    const soundBtn = document.getElementById("soundBtn");
     const statusEl = document.getElementById("status");
     const bgm = document.getElementById("bgm");
 
@@ -130,42 +130,102 @@
     let items = [];
     let startTime = 0;
 
-    function syncMusicLabel() {
-      musicBtn.textContent = bgm.paused ? "Включить музыку" : "Выключить музыку";
+    let audioCtx = null;
+    let fallbackGain = null;
+    let isFallbackPlaying = false;
+    let mp3Broken = false;
+
+    function updateSoundButton() {
+      const playing = (!bgm.paused && !mp3Broken) || isFallbackPlaying;
+      soundBtn.textContent = playing ? "Выключить звук" : "Включить звук";
     }
 
-    async function startMusic() {
-      try {
-        bgm.volume = 0.45;
-        await bgm.play();
-        statusEl.textContent = "";
-      } catch (err) {
-        statusEl.textContent = "Нажми «Включить музыку» или проверь music.mp3";
+    function startFallbackPad() {
+      const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+      if (!AudioContextClass) return false;
+
+      if (!audioCtx) {
+        audioCtx = new AudioContextClass();
+        fallbackGain = audioCtx.createGain();
+        fallbackGain.gain.value = 0.08;
+        fallbackGain.connect(audioCtx.destination);
+
+        const freqs = [220, 277.18, 329.63, 440];
+        for (const f of freqs) {
+          const osc = audioCtx.createOscillator();
+          osc.type = "sine";
+          osc.frequency.value = f;
+          osc.connect(fallbackGain);
+          osc.start();
+        }
       }
-      syncMusicLabel();
+
+      if (audioCtx.state === "suspended") {
+        audioCtx.resume();
+      }
+      fallbackGain.gain.setTargetAtTime(0.08, audioCtx.currentTime, 0.08);
+      isFallbackPlaying = true;
+      return true;
+    }
+
+    function stopFallbackPad() {
+      if (audioCtx && fallbackGain) {
+        fallbackGain.gain.setTargetAtTime(0.0001, audioCtx.currentTime, 0.05);
+      }
+      isFallbackPlaying = false;
+    }
+
+    async function enableSound() {
+      bgm.muted = false;
+      bgm.volume = 0.6;
+
+      if (!mp3Broken) {
+        try {
+          await bgm.play();
+          statusEl.textContent = "";
+          updateSoundButton();
+          return;
+        } catch (err) {
+          // Если music.mp3 не загрузился или заблокирован, пробуем резервный звук
+        }
+      }
+
+      if (startFallbackPad()) {
+        statusEl.textContent = "music.mp3 не найден — включён резервный звук";
+      } else {
+        statusEl.textContent = "Не удалось запустить звук в этом браузере";
+      }
+      updateSoundButton();
+    }
+
+    function disableSound() {
+      bgm.pause();
+      stopFallbackPad();
+      updateSoundButton();
     }
 
     bgm.addEventListener("error", () => {
-      statusEl.textContent = "Не удалось загрузить music.mp3 рядом с index.html";
-      syncMusicLabel();
+      mp3Broken = true;
+      updateSoundButton();
     });
 
-    musicBtn.addEventListener("click", async () => {
-      if (bgm.paused) {
-        await startMusic();
+    bgm.addEventListener("playing", () => {
+      mp3Broken = false;
+      stopFallbackPad();
+      statusEl.textContent = "";
+      updateSoundButton();
+    });
+
+    bgm.addEventListener("pause", updateSoundButton);
+
+    soundBtn.addEventListener("click", async () => {
+      const playing = (!bgm.paused && !mp3Broken) || isFallbackPlaying;
+      if (playing) {
+        disableSound();
       } else {
-        bgm.pause();
-        syncMusicLabel();
+        await enableSound();
       }
     });
-
-    bgm.addEventListener("play", syncMusicLabel);
-    bgm.addEventListener("pause", syncMusicLabel);
-
-    window.addEventListener("pointerdown", (e) => {
-      if (e.target === musicBtn) return;
-      startMusic();
-    }, { once: true });
 
     function heartPoint(t) {
       const x = 16 * Math.pow(Math.sin(t), 3);
@@ -363,7 +423,7 @@
 
     replayBtn.addEventListener("click", async () => {
       bgm.currentTime = 0;
-      await startMusic();
+      await enableSound();
       playAnimation();
     });
 
